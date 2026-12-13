@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>重力助推設計器 — Gravity Assist 彈弓效應模擬</title>
+<meta name="description" content="雙曲線飛掠的轉向角、近心點與日心能量變化：互動式重力助推（gravity assist）教學模擬，含動畫軌跡與真實任務約略重現。">
+<style>
+:root{--bg:#070b16;--card:#101830;--card2:#0c1226;--ink:#e8ecf8;--mut:#9aa7c7;--acc:#ffb347;--acc2:#57c7ff;--good:#5ee08a;--bad:#ff7a7a;--line:#26315a}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 700px at 80% -10%,#16224d 0,var(--bg) 55%);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding:16px 14px 40px}
+h1{font-size:1.55rem;margin:.2em 0 .1em}
+h2{font-size:1.12rem;margin:1.1em 0 .45em;color:var(--acc)}
+.sub{color:var(--mut);margin:.1em 0 1em}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{background:#1a2450;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 13px;cursor:pointer;font-size:.92rem}
+button:hover{border-color:var(--acc2)}
+button.on{background:var(--acc);color:#1a1200;border-color:var(--acc);font-weight:700}
+button.alt.on{background:var(--acc2);color:#001826;border-color:var(--acc2)}
+label.ctl{display:block;margin:12px 0 2px;font-size:.95rem}
+label.ctl b{color:var(--acc2)}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+canvas{width:100%;height:auto;display:block;background:#05080f;border:1px solid var(--line);border-radius:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#0a1024;border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{color:var(--mut);font-size:.8rem}
+.stat .v{font-size:1.18rem;font-weight:700;margin-top:2px}
+.stat .u{color:var(--mut);font-size:.8rem;font-weight:400}
+table{width:100%;border-collapse:collapse;font-size:.93rem}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right}
+th:first-child,td:first-child{text-align:left;color:var(--mut)}
+.note{color:var(--mut);font-size:.88rem}
+.formula{background:#0a1024;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9rem;overflow-x:auto;white-space:nowrap}
+.gain{color:var(--good)} .loss{color:var(--bad)}
+footer{color:var(--mut);font-size:.85rem;border-top:1px solid var(--line);margin-top:26px;padding-top:14px}
+@media(max-width:560px){h1{font-size:1.3rem}.stat .v{font-size:1.05rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🪐 重力助推設計器</h1>
+<p class="sub">Gravity Assist（彈弓效應）：太空船以雙曲線飛掠行星，在行星座標系中速率不變、只改變方向；換到日心座標系，方向改變就變成能量增減。調整參數即時重算轉向角、近心點與新的日心軌道。</p>
+
+<div class="card">
+<h2 style="margin-top:0">① 選擇行星與飛掠參數</h2>
+<div class="row" id="planetBtns" role="group" aria-label="行星"></div>
+<label class="ctl">無限遠相對速率 v<sub>∞</sub>：<b id="vinfVal"></b> km/s</label>
+<input type="range" id="vinf" min="1" max="20" step="0.1" value="6">
+<label class="ctl">近心點距離 r<sub>p</sub>：<b id="rpVal"></b></label>
+<input type="range" id="rp" min="1.05" max="40" step="0.05" value="1.6">
+<label class="ctl">入射 v<sub>∞</sub> 方向 φ（相對行星公轉速度方向，0° = 同向、180° = 迎面）：<b id="phiVal"></b>°</label>
+<input type="range" id="phi" min="-180" max="180" step="1" value="-40">
+<div class="row" style="margin-top:10px">
+<span class="note">轉向側：</span>
+<button id="sideL" class="alt">左轉（逆時針）</button>
+<button id="sideR" class="alt">右轉（順時針）</button>
+<button id="maxGain">⚡ 最大加速幾何</button>
+<button id="maxLoss">🐌 最大減速幾何</button>
+</div>
+<p class="note">加速的關鍵不是「靠近行星」本身，而是讓<b>出射 v<sub>∞</sub> 盡量與行星公轉速度同向</b>（從行星後方通過）；反之從前方通過、出射方向逆著行星運動，就會被減速——帕克太陽探測器正是靠金星飛掠一路煞車、掉向太陽。</p>
+<h2>真實任務約略重現（教學近似值）</h2>
+<div class="row" id="presetBtns"></div>
+</div>
+
+<div class="card">
+<h2 style="margin-top:0">② 行星座標系：雙曲線飛掠動畫</h2>
+<canvas id="fly" width="960" height="560" aria-label="雙曲線飛掠軌跡動畫"></canvas>
+<div class="row" style="margin-top:10px">
+<button id="playBtn" class="on">⏸ 暫停</button>
+<label class="note">動畫速度 <input type="range" id="speed" min="0.2" max="3" step="0.1" value="1" style="width:130px;vertical-align:middle"></label>
+<span class="note" id="animInfo"></span>
+</div>
+<p class="note">虛線為入射／出射漸近線，箭頭為太空船瞬時速度（長度 ∝ 速率）。動畫以真實雙曲線異常（hyperbolic anomaly）換算時間：近心點附近明顯加速掠過，遠處緩慢——這是克卜勒第二定律的直接結果。行星圓盤若太小會以最小標記顯示（未按比例）。</p>
+</div>
+
+<div class="card">
+<h2 style="margin-top:0">③ 飛掠結果（即時重算）</h2>
+<div class="grid" id="stats"></div>
+<p id="verdict" style="font-size:1.05rem"></p>
+<h2>日心軌道：飛掠前 → 後</h2>
+<table id="helioTable">
+<thead><tr><th>量</th><th>飛掠前</th><th>飛掠後</th></tr></thead>
+<tbody></tbody>
+</table>
+<p class="note">日心軌道元素由狀態向量（位置 = 行星日心距離、速度 = 行星速度 + v<sub>∞</sub> 向量）以二體公式直接算出：比能量 ε = V²/2 − μ<sub>☉</sub>/r、半長軸 a = −μ<sub>☉</sub>/(2ε)、離心率向量 <b>e</b> = [(V²−μ/r)<b>r</b> − (<b>r</b>·<b>V</b>)<b>V</b>]/μ。</p>
+</div>
+
+<div class="card">
+<h2 style="margin-top:0">④ 轉向角 δ 對近心點距離</h2>
+<canvas id="chart" width="960" height="380" aria-label="轉向角對近心點距離曲線"></canvas>
+<p class="note">越靠近行星、v<sub>∞</sub> 越小，雙曲線彎得越厲害（δ 越大）。但近心點不能低於行星表面／大氣層——這正是金星、地球飛掠高度只有數百公里的原因。橘點為目前設定。</p>
+</div>
+
+<div class="card">
+<h2 style="margin-top:0">⑤ 公式速覽</h2>
+<div class="formula">e = 1 + r_p·v_∞²/μ　　δ = 2·arcsin(1/e)　　b = r_p·√(1 + 2μ/(r_p·v_∞²))</div>
+<div class="formula">v_p = √(v_∞² + 2μ/r_p)　　|Δv| = 2·v_∞·sin(δ/2) = 2·v_∞/e　　Δε_日心 = V_行星 · (v_∞出 − v_∞入)</div>
+<p class="note">e：雙曲線離心率；δ：轉向角；b：瞄準距離（impact parameter，漸近線到行星中心的垂直距離）；v<sub>p</sub>：近心點速率；μ：行星重力參數 GM。注意 |v<sub>∞</sub>| 飛掠前後完全相同——行星座標系中沒有能量增減，能量是從行星的公轉動能「借」來的（行星因此損失極微小的速度，質量比懸殊到量測不到）。</p>
+<h2>簡化與假設（誠實標示）</h2>
+<ul class="note">
+<li><b> patched-conic（拼接圓錐曲線）近似</b>：飛掠期間只考慮行星引力、忽略太陽潮汐與其他天體；日心段只考慮太陽引力。真實任務設計需全 n-body 數值積分。</li>
+<li>行星公轉假設為圓軌道、飛掠發生在黃道面內（共平面）；真實飛掠有傾角與 B-plane 瞄準的第三維自由度。</li>
+<li>不計大氣阻力（aerogravity assist）、行星扁率（J₂）、輻射壓與推進修正。</li>
+<li>任務預設值為教學約略重現（v<sub>∞</sub>、近心點取整數近似），<b>非任務導航數據</b>。</li>
+</ul>
+</div>
+
+<footer>
+免責聲明：本頁為教育用途的互動模擬，採 patched-conic 二體近似與共平面假設，數值僅供理解重力助推原理，<b>不可用於真實太空任務設計或導航</b>。行星 μ、半徑與軌道資料為公開的近似值（NASA 行星事實表量級）。
+</footer>
+</div>
+
+<script>
+"use strict";
+/* ---------- 物理常數與行星資料 ---------- */
+var MU_SUN = 1.32712440018e11;      /* km^3/s^2 */
+var AU_KM  = 149597870.7;           /* km */
+var PLANETS = {
+  mercury:{name:"水星", mu:22031.9,    radius:2439.7,  au:0.387, color:"#b8a89a"},
+  venus:  {name:"金星", mu:324858.6,   radius:6051.8,  au:0.723, color:"#e8c47a"},
+  earth:  {name:"地球", mu:398600.4,   radius:6371.0,  au:1.000, color:"#57c7ff"},
+  mars:   {name:"火星", mu:42828.4,    radius:3389.5,  au:1.524, color:"#ff8a5c"},
+  jupiter:{name:"木星", mu:126686534,  radius:69911,   au:5.203, color:"#e0b48c"},
+  saturn: {name:"土星", mu:37931187,   radius:58232,   au:9.537, color:"#e6d29a"}
+};
+function planetOrbitalSpeed(p){ return Math.sqrt(MU_SUN/(p.au*AU_KM)); } /* 圓軌道 */
+
+/* ---------- 核心數學 ---------- */
+/* 雙曲線飛掠：給 μ、近心點距離 rp(km)、v∞ → e、δ、b、vp、|Δv| */
+function flyby(mu, rp, vinf){
+  var e = 1 + rp*vinf*vinf/mu;
+  var delta = 2*Math.asin(1/e);                       /* 轉向角 rad */
+  var b = rp*Math.sqrt(1 + 2*mu/(rp*vinf*vinf));      /* 瞄準距離 km */
+  var vp = Math.sqrt(vinf*vinf + 2*mu/rp);            /* 近心點速率 */
+  var dv = 2*vinf*Math.sin(delta/2);                  /* 速度向量改變量 = 2 v∞/e */
+  var aHyp = mu/(vinf*vinf);                          /* 雙曲線半長軸(量值) */
+  var p = aHyp*(e*e-1);                               /* 半通徑 */
+  return {e:e, deltaRad:delta, deltaDeg:delta*180/Math.PI, b:b, vp:vp, dv:dv,
+          aHyp:aHyp, p:p, nuInf:Math.acos(-1/e)};
+}
+function rot(vx, vy, ang){ var c=Math.cos(ang), s=Math.sin(ang); return [vx*c-vy*s, vx*s+vy*c]; }
+
+/* 日心狀態：行星位於 (0,-r)、公轉速度 +x 方向（順行）。
+   phiDeg：入射 v∞ 相對行星速度方向的角度；side=+1 左轉、-1 右轉。 */
+function heliocentric(planetKey, vinf, rpRadii, phiDeg, side){
+  var pl = PLANETS[planetKey];
+  var rp = rpRadii*pl.radius;
+  var f = flyby(pl.mu, rp, vinf);
+  var Vp = planetOrbitalSpeed(pl);
+  var phi = phiDeg*Math.PI/180;
+  var vin  = [vinf*Math.cos(phi), vinf*Math.sin(phi)];
+  var vout = rot(vin[0], vin[1], side*f.deltaRad);
+  var Vin  = [Vp+vin[0],  vin[1]];
+  var Vout = [Vp+vout[0], vout[1]];
+  var rKm = pl.au*AU_KM;
+  var rVec = [0, -rKm];
+  var dEps = Vp*(vout[0]-vin[0]);                     /* Δε = Vp·(v出−v入)，精確式 */
+  return {planet:pl, rpKm:rp, fly:f, Vp:Vp, vin:vin, vout:vout, Vin:Vin, Vout:Vout,
+          speedIn:Math.hypot(Vin[0],Vin[1]), speedOut:Math.hypot(Vout[0],Vout[1]),
+          dEps:dEps, rKm:rKm,
+          elemIn:orbitalElements(rVec, Vin, MU_SUN),
+          elemOut:orbitalElements(rVec, Vout, MU_SUN),
+          solarEscape:Math.sqrt(2*MU_SUN/rKm)};
+}
+/* 二體軌道元素（2D 狀態向量） */
+function orbitalElements(r, v, mu){
+  var rMag = Math.hypot(r[0], r[1]);
+  var v2 = v[0]*v[0]+v[1]*v[1];
+  var energy = v2/2 - mu/rMag;
+  var a = -mu/(2*energy);                             /* 雙曲線時 a<0 */
+  var rv = r[0]*v[0]+r[1]*v[1];
+  var ex = ((v2-mu/rMag)*r[0] - rv*v[0])/mu;
+  var ey = ((v2-mu/rMag)*r[1] - rv*v[1])/mu;
+  var e = Math.hypot(ex, ey);
+  var h = r[0]*v[1]-r[1]*v[0];
+  var bound = energy < 0;
+  return {energy:energy, aKm:a, aAU:a/AU_KM, e:e, h:h, bound:bound,
+          qAU: bound ? a*(1-e)/AU_KM : a*(1-e)/AU_KM,
+          QAU: bound ? a*(1+e)/AU_KM : Infinity,
+          periodYr: bound ? Math.pow(a/AU_KM, 1.5) : Infinity};
+}
+/* 雙曲線軌跡點：nu 真近點角(rad)，回傳行星座標系位置(km)與速率。
+   thetaP：近心點方向角；side 決定鏡像。 */
+function hyperbolaPoint(mu, rp, vinf, nu, thetaP, side){
+  var f = flyby(mu, rp, vinf);
+  var r = f.p/(1 + f.e*Math.cos(nu));
+  var ang = thetaP + side*nu;
+  return {x:r*Math.cos(ang), y:r*Math.sin(ang), r:r,
+          speed:Math.sqrt(vinf*vinf + 2*mu/r)};
+}
+/* 近心點方向角：由入射方向 phi、轉向側與 δ 幾何決定 */
+function periapsisAngle(phiDeg, side, deltaRad){
+  return phiDeg*Math.PI/180 - side*(Math.PI/2 - deltaRad/2);
+}
+/* 真近點角 ↔ 自近心點起算時間（雙曲線異常） */
+function timeFromNu(mu, rp, vinf, nu){
+  var f = flyby(mu, rp, vinf);
+  var tanhHalf = Math.sqrt((f.e-1)/(f.e+1))*Math.tan(nu/2);
+  var H = 2*Math.atanh(Math.max(-0.999999, Math.min(0.999999, tanhHalf)));
+  var M = f.e*Math.sinh(H) - H;
+  var n = Math.sqrt(mu/Math.pow(f.aHyp,3));
+  return M/n;                                          /* 秒，可為負 */
+}
+function nuFromTime(mu, rp, vinf, t){
+  var f = flyby(mu, rp, vinf);
+  var n = Math.sqrt(mu/Math.pow(f.aHyp,3));
+  var M = n*t, H = Math.asinh(M/f.e);                  /* 牛頓法解 e·sinhH − H = M */
+  for(var i=0;i<24;i++){
+    var g = f.e*Math.sinh(H)-H-M, gp = f.e*Math.cosh(H)-1;
+    var dH = g/gp; H -= dH; if(Math.abs(dH)<1e-12) break;
+  }
+  var tanHalf = Math.sqrt((f.e+1)/(f.e-1))*Math.tanh(H/2);
+  return 2*Math.atan(tanHalf);
+}
+
+/* ---------- UI 狀態 ---------- */
+var state = {planet:"earth", vinf:6, rpRadii:1.6, phi:-40, side:1, playing:true, speed:1, tPhase:0};
+var PRESETS = [
+  {label:"Galileo 地球飛掠 1990（加速）", planet:"earth", vinf:6.2, rp:1.15, phi:-60, side:1},
+  {label:"Voyager 1 木星飛掠 1979（加速逃逸）", planet:"jupiter", vinf:12, rp:4.9, phi:-55, side:1},
+  {label:"Cassini 金星飛掠 1998（加速）", planet:"venus", vinf:7, rp:1.05, phi:-30, side:1},
+  {label:"Parker Solar Probe 金星飛掠（減速掉向太陽）", planet:"venus", vinf:8, rp:1.35, phi:120, side:1},
+  {label:"MESSENGER 水星飛掠（減速入軌準備）", planet:"mercury", vinf:5, rp:1.3, phi:115, side:1},
+  {label:"土星飛掠（Voyager 式加速）", planet:"saturn", vinf:10, rp:3.0, phi:-50, side:1}
+];
+function $(id){ return document.getElementById(id); }
+function fmt(x, d){ return x.toLocaleString("zh-Hant",{minimumFractionDigits:d,maximumFractionDigits:d}); }
+
+var planetBtns = $("planetBtns");
+Object.keys(PLANETS).forEach(function(k){
+  var b=document.createElement("button"); b.textContent=PLANETS[k].name; b.dataset.k=k;
+  b.onclick=function(){ state.planet=k; sync(); };
+  planetBtns.appendChild(b);
+});
+var presetBtns = $("presetBtns");
+PRESETS.forEach(function(pr){
+  var b=document.createElement("button"); b.textContent=pr.label;
+  b.onclick=function(){
+    state.planet=pr.planet; state.vinf=pr.vinf; state.rpRadii=pr.rp;
+    state.phi=pr.phi; state.side=pr.side; state.tPhase=0; sync();
+  };
+  presetBtns.appendChild(b);
+});
+$("vinf").oninput=function(){ state.vinf=+this.value; sync(false); };
+$("rp").oninput=function(){ state.rpRadii=+this.value; sync(false); };
+$("phi").oninput=function(){ state.phi=+this.value; sync(false); };
+$("sideL").onclick=function(){ state.side=1; sync(); };
+$("sideR").onclick=function(){ state.side=-1; sync(); };
+$("maxGain").onclick=function(){
+  var h=heliocentric(state.planet,state.vinf,state.rpRadii,state.phi,state.side);
+  state.phi = -state.side*h.fly.deltaDeg;              /* 出射 v∞ 對齊行星速度 */
+  if(state.phi>180)state.phi-=360; if(state.phi<-180)state.phi+=360;
+  sync();
+};
+$("maxLoss").onclick=function(){
+  var h=heliocentric(state.planet,state.vinf,state.rpRadii,state.phi,state.side);
+  state.phi = 180 - state.side*h.fly.deltaDeg;         /* 出射 v∞ 逆行星速度 */
+  if(state.phi>180)state.phi-=360; if(state.phi<-180)state.phi+=360;
+  sync();
+};
+$("playBtn").onclick=function(){
+  state.playing=!state.playing;
+  this.textContent = state.playing ? "⏸ 暫停" : "▶ 播放";
+  this.classList.toggle("on", state.playing);
+};
+$("speed").oninput=function(){ state.speed=+this.value; };
+
+function current(){ return heliocentric(state.planet, state.vinf, state.rpRadii, state.phi, state.side); }
+
+function sync(syncSliders){
+  if(syncSliders!==false){
+    $("vinf").value=state.vinf; $("rp").value=state.rpRadii; $("phi").value=state.phi;
+  }
+  Array.prototype.forEach.call(planetBtns.children,function(b){
+    b.classList.toggle("on", b.dataset.k===state.planet);
+  });
+  $("sideL").classList.toggle("on", state.side===1);
+  $("sideR").classList.toggle("on", state.side===-1);
+  var h=current(), pl=h.planet, f=h.fly;
+  $("vinfVal").textContent=fmt(state.vinf,1);
+  $("rpVal").textContent=fmt(state.rpRadii,2)+" "+pl.name+"半徑（高度 "+fmt(h.rpKm-pl.radius,0)+" km）";
+  $("phiVal").textContent=fmt(state.phi,0);
+  var dSpeed=h.speedOut-h.speedIn;
+  var stats=[
+    ["轉向角 δ", fmt(f.deltaDeg,1), "°"],
+    ["雙曲線離心率 e", fmt(f.e,3), ""],
+    ["瞄準距離 b", fmt(f.b,0), "km"],
+    ["近心點速率 v_p", fmt(h.fly.vp,2), "km/s"],
+    ["速度向量改變 |Δv|", fmt(f.dv,2), "km/s"],
+    ["行星公轉速率", fmt(h.Vp,2), "km/s"],
+    ["日心速率變化", (dSpeed>=0?"+":"")+fmt(dSpeed,2), "km/s"],
+    ["日心比能量變化 Δε", (h.dEps>=0?"+":"")+fmt(h.dEps,1), "km²/s²"]
+  ];
+  $("stats").innerHTML=stats.map(function(s){
+    return '<div class="stat"><div class="k">'+s[0]+'</div><div class="v">'+s[1]+' <span class="u">'+s[2]+"</span></div></div>";
+  }).join("");
+  var verdict;
+  if(!h.elemOut.bound){
+    verdict='🚀 飛掠後日心速率 '+fmt(h.speedOut,2)+' km/s 超過當地太陽逃逸速率 '+fmt(h.solarEscape,2)+' km/s——太空船將<b>逃離太陽系</b>（雙曲線日心軌道），如同 Voyager。';
+  }else if(dSpeed>0.01){
+    verdict='⬆️ <span class="gain">加速成功</span>：日心速率 '+fmt(h.speedIn,2)+' → '+fmt(h.speedOut,2)+' km/s，遠日點被推高到 '+fmt(h.elemOut.QAU,2)+' AU——用行星的公轉動能換取前往外太陽系的能量。';
+  }else if(dSpeed<-0.01){
+    verdict='⬇️ <span class="loss">減速成功</span>：日心速率 '+fmt(h.speedIn,2)+' → '+fmt(h.speedOut,2)+' km/s，近日點降到 '+fmt(h.elemOut.qAU,3)+' AU——把能量還給行星，掉向內太陽系。';
+  }else{
+    verdict='➡️ 日心速率幾乎不變（'+fmt(h.speedOut,2)+' km/s）：這次飛掠主要改變軌道方向／傾角而非能量——調整 φ 或轉向側試試。';
+  }
+  $("verdict").innerHTML=verdict;
+  function cell(x,d,suffix){ return isFinite(x)? fmt(x,d)+(suffix||"") : "—（逃逸）"; }
+  var rows=[
+    ["日心速率 (km/s)", fmt(h.speedIn,2), fmt(h.speedOut,2)],
+    ["半長軸 a (AU)", cell(h.elemIn.aAU,3), cell(h.elemOut.aAU,3)],
+    ["離心率 e", fmt(h.elemIn.e,3), fmt(h.elemOut.e,3)],
+    ["近日點 q (AU)", cell(h.elemIn.qAU,3), cell(h.elemOut.qAU,3)],
+    ["遠日點 Q (AU)", cell(h.elemIn.QAU,3), cell(h.elemOut.QAU,3)],
+    ["公轉週期 (年)", cell(h.elemIn.periodYr,2), cell(h.elemOut.periodYr,2)]
+  ];
+  $("helioTable").querySelector("tbody").innerHTML=rows.map(function(r){
+    return "<tr><td>"+r[0]+"</td><td>"+r[1]+"</td><td>"+r[2]+"</td></tr>";
+  }).join("");
+  drawChart(h);
+}
+
+/* ---------- 動畫 ---------- */
+var fly=$("fly"), fctx=fly.getContext&&fly.getContext("2d");
+function viewRadiusKm(h){ return Math.max(h.fly.b*2.4, h.rpKm*5, h.planet.radius*8); }
+function drawFly(h, nu){
+  if(!fctx) return;
+  var W=fly.width,H=fly.height,cx=W/2,cy=H/2;
+  var R=viewRadiusKm(h), scale=(Math.min(W,H)/2-24)/R;
+  var pl=h.planet, f=h.fly;
+  var thetaP=periapsisAngle(state.phi,state.side,f.deltaRad);
+  fctx.clearRect(0,0,W,H);
+  /* 星空 */
+  fctx.fillStyle="#aebadd";
+  for(var i=0;i<90;i++){ var sx=(i*197.3)%W, sy=(i*131.7)%H; fctx.globalAlpha=0.25+((i*37)%10)/18; fctx.fillRect(sx,sy,1.6,1.6); }
+  fctx.globalAlpha=1;
+  function X(x){return cx+x*scale;} function Y(y){return cy-y*scale;}
+  /* 漸近線 */
+  var cosNu=(f.p/R-1)/f.e;
+  var nuMax=Math.acos(Math.max(-1,Math.min(1,cosNu)));
+  fctx.strokeStyle="#3d4a7d"; fctx.setLineDash([6,6]); fctx.lineWidth=1.2;
+  [-1,1].forEach(function(sgn){
+    var pt=hyperbolaPoint(pl.mu,h.rpKm,state.vinf,sgn*f.nuInf*0.999,thetaP,state.side);
+    var L=Math.hypot(pt.x,pt.y)||1;
+    fctx.beginPath(); fctx.moveTo(cx,cy);
+    fctx.lineTo(X(pt.x/L*R*1.15),Y(pt.y/L*R*1.15)); fctx.stroke();
+  });
+  fctx.setLineDash([]);
+  /* 軌跡 */
+  fctx.strokeStyle="#ffb347"; fctx.lineWidth=2.2; fctx.beginPath();
+  for(var j=0;j<=160;j++){
+    var nuj=-nuMax+2*nuMax*j/160;
+    var pj=hyperbolaPoint(pl.mu,h.rpKm,state.vinf,nuj,thetaP,state.side);
+    if(j===0)fctx.moveTo(X(pj.x),Y(pj.y)); else fctx.lineTo(X(pj.x),Y(pj.y));
+  }
+  fctx.stroke();
+  /* 行星 */
+  var prPx=Math.max(7,pl.radius*scale);
+  var grad=fctx.createRadialGradient(cx-prPx*0.35,cy-prPx*0.35,prPx*0.1,cx,cy,prPx);
+  grad.addColorStop(0,"#ffffff"); grad.addColorStop(0.25,pl.color); grad.addColorStop(1,"#101830");
+  fctx.fillStyle=grad; fctx.beginPath(); fctx.arc(cx,cy,prPx,0,7); fctx.fill();
+  fctx.fillStyle="#e8ecf8"; fctx.font="15px system-ui"; fctx.textAlign="center";
+  fctx.fillText(pl.name,cx,cy+prPx+18);
+  /* 近心點標記 */
+  var pp=hyperbolaPoint(pl.mu,h.rpKm,state.vinf,0,thetaP,state.side);
+  fctx.strokeStyle="#57c7ff"; fctx.lineWidth=1.4;
+  fctx.beginPath(); fctx.arc(X(pp.x),Y(pp.y),5,0,7); fctx.stroke();
+  fctx.fillStyle="#57c7ff"; fctx.fillText("近心點 r_p",X(pp.x),Y(pp.y)-12);
+  /* 太空船 + 速度箭頭 */
+  var sc=hyperbolaPoint(pl.mu,h.rpKm,state.vinf,nu,thetaP,state.side);
+  var dnu=0.002;
+  var sc2=hyperbolaPoint(pl.mu,h.rpKm,state.vinf,nu+dnu,thetaP,state.side);
+  var vx=sc2.x-sc.x, vy=sc2.y-sc.y, vl=Math.hypot(vx,vy)||1;
+  var arrowLen=14+sc.speed*4.5;
+  fctx.strokeStyle="#5ee08a"; fctx.lineWidth=2.4; fctx.beginPath();
+  fctx.moveTo(X(sc.x),Y(sc.y));
+  fctx.lineTo(X(sc.x)+vx/vl*arrowLen,Y(sc.y)-vy/vl*arrowLen); fctx.stroke();
+  fctx.fillStyle="#fff"; fctx.beginPath(); fctx.arc(X(sc.x),Y(sc.y),4.5,0,7); fctx.fill();
+  fctx.strokeStyle="#ffb347"; fctx.stroke();
+  /* 資訊文字 */
+  fctx.fillStyle="#9aa7c7"; fctx.textAlign="left"; fctx.font="14px system-ui";
+  var tSec=timeFromNu(pl.mu,h.rpKm,state.vinf,nu);
+  fctx.fillText("距行星 "+fmt(sc.r,0)+" km｜速率 "+fmt(sc.speed,2)+" km/s｜距近心點時間 "+
+    (tSec>=0?"+":"")+fmt(tSec/3600,2)+" 小時",14,24);
+  fctx.fillText("δ = "+fmt(f.deltaDeg,1)+"°｜v∞ = "+fmt(state.vinf,1)+" km/s（入出相同）",14,46);
+  $("animInfo").textContent="目前速率 "+fmt(sc.speed,2)+" km/s（近心點最高 "+fmt(f.vp,2)+" km/s）";
+  return nuMax;
+}
+var lastTs=null;
+function frame(ts){
+  if(lastTs===null)lastTs=ts;
+  var dt=Math.min(0.05,(ts-lastTs)/1000); lastTs=ts;
+  var h=current();
+  var R=viewRadiusKm(h);
+  var cosNu=(h.fly.p/R-1)/h.fly.e;
+  var nuMax=Math.acos(Math.max(-1,Math.min(1,cosNu)));
+  var tMax=Math.abs(timeFromNu(h.planet.mu,h.rpKm,state.vinf,nuMax));
+  if(state.playing){
+    state.tPhase += dt*state.speed/9;                 /* 全程約 9 秒 */
+    if(state.tPhase>1)state.tPhase=0;
+  }
+  var t=(state.tPhase*2-1)*tMax;
+  var nu=nuFromTime(h.planet.mu,h.rpKm,state.vinf,t);
+  nu=Math.max(-nuMax,Math.min(nuMax,nu));
+  drawFly(h,nu);
+  if(typeof requestAnimationFrame==="function")requestAnimationFrame(frame);
+}
+
+/* ---------- δ–rp 圖 ---------- */
+var chart=$("chart"), cctx=chart.getContext&&chart.getContext("2d");
+function drawChart(h){
+  if(!cctx)return;
+  var W=chart.width,H=chart.height,padL=56,padR=18,padT=18,padB=42;
+  cctx.clearRect(0,0,W,H);
+  var xMin=Math.log10(1),xMax=Math.log10(60);
+  function X(rpR){return padL+(Math.log10(rpR)-xMin)/(xMax-xMin)*(W-padL-padR);}
+  function Y(deg){return H-padB-(deg/180)*(H-padT-padB);}
+  cctx.strokeStyle="#26315a"; cctx.fillStyle="#9aa7c7"; cctx.font="13px system-ui"; cctx.lineWidth=1;
+  [0,45,90,135,180].forEach(function(d){
+    cctx.beginPath();cctx.moveTo(padL,Y(d));cctx.lineTo(W-padR,Y(d));cctx.stroke();
+    cctx.textAlign="right";cctx.fillText(d+"°",padL-8,Y(d)+4);
+  });
+  [1,2,5,10,20,50].forEach(function(r){
+    cctx.textAlign="center";cctx.fillText(r+" R",X(r),H-padB+20);
+  });
+  cctx.fillText("近心點距離（行星半徑，對數軸）",(padL+W-padR)/2,H-6);
+  cctx.save();cctx.translate(16,(padT+H-padB)/2);cctx.rotate(-Math.PI/2);
+  cctx.fillText("轉向角 δ",0,0);cctx.restore();
+  cctx.strokeStyle="#57c7ff";cctx.lineWidth=2.4;cctx.beginPath();
+  for(var i=0;i<=140;i++){
+    var rpR=Math.pow(10,xMin+(xMax-xMin)*i/140);
+    var d=flyby(h.planet.mu,rpR*h.planet.radius,state.vinf).deltaDeg;
+    if(i===0)cctx.moveTo(X(rpR),Y(d));else cctx.lineTo(X(rpR),Y(d));
+  }
+  cctx.stroke();
+  cctx.fillStyle="#ffb347";cctx.beginPath();
+  cctx.arc(X(state.rpRadii),Y(h.fly.deltaDeg),6,0,7);cctx.fill();
+  cctx.strokeStyle="#fff";cctx.lineWidth=1.4;cctx.stroke();
+}
+
+sync();
+if(typeof requestAnimationFrame==="function")requestAnimationFrame(frame);
+
+/* 測試掛鉤 */
+window.__app={
+  PLANETS:PLANETS, MU_SUN:MU_SUN, AU_KM:AU_KM, PRESETS:PRESETS,
+  flyby:flyby, heliocentric:heliocentric, orbitalElements:orbitalElements,
+  hyperbolaPoint:hyperbolaPoint, periapsisAngle:periapsisAngle,
+  timeFromNu:timeFromNu, nuFromTime:nuFromTime,
+  planetOrbitalSpeed:planetOrbitalSpeed,
+  getState:function(){return state;},
+  setState:function(s){Object.assign(state,s);sync();}
+};
+</script>
+</body>
+</html>
